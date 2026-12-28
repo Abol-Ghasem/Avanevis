@@ -1,0 +1,27 @@
+#include <winver.h>
+
+101 ICON "dictor.ico"
+1 24 "app.manifest"
+
+1 VERSIONINFO
+FILEVERSION 0,3,1,0
+PRODUCTVERSION 0,3,1,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Avanevis"
+            VALUE "OriginalFilename", "Avanevis.exe"
+            VALUE "ProductName", "Avanevis"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Dictor / TinyASR Desktop Contributors (GPL-3.0-or-later)"
+            VALUE "FileVersion", "0.3.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

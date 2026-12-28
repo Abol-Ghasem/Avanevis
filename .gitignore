@@ -1,0 +1,47 @@
+# Rust build artifacts
+/target/
+/dist/*
+!/dist/dictor.exe
+!/dist/dictor-fa.exe
+!/dist/SHA256SUMS.txt
+*.rs.bk
+*.rlib
+*.pdb
+
+# Local-only toolchains / vendored deps (offline builds; see fetch_and_vendor.py)
+.rustup-local/
+.cargo-local/
+vendor-deps/
+.mingw-local/
+.mingw.7z
+.inno-local/
+.inno-setup.exe
+installer/Output/
+installer/install.log
+.smoke-appdata/
+.smoke-appdata2/
+.smoke-box/
+.smoke-double/
+.smoke-install-appdata/
+.install-smoke/
+.diag-appdata*/
+silence.wav
+jfk.wav
+fa-sample.mp3
+
+# Temporary downloads
+/assets/models/*.tmp
+
+# OS / IDE / Agent local files
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
+.agents/
+
+# Binary assets fetched by scripts/fetch-models.ps1
+/assets/models/*.gz
+/assets/dictor.ico
+/assets/macos/Dictor.icns

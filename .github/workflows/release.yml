@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  # Tag releases are published by windows.yml (exe + Setup). This workflow is
+  # kept for manual macOS/Windows builds via workflow_dispatch only.
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --no-deps --all-targets --locked -- -D warnings
+      - name: Test (release)
+        run: cargo test --release --locked
+      - name: Build release binary
+        run: cargo build --release --locked
+      - name: Stage rasa.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-win | Out-Null
+          Copy-Item "target\release\rasa.exe" "release-win\rasa.exe" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rasa-windows-x64
+          path: release-win/rasa.exe
+
+  build-macos:
+    name: Build macOS Apple Silicon (arm64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --no-deps --all-targets --locked -- -D warnings
+      - name: Test (release)
+        run: cargo test --release --locked
+      - name: Import macOS signing certificate (optional)
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: bash scripts/ci-macos-signing.sh setup
+      - name: Build and package Dictor.app
+        run: bash scripts/build-macos-app.sh --target aarch64-apple-darwin --package
+      - name: Cleanup macOS signing keychain
+        if: always()
+        run: bash scripts/ci-macos-signing.sh cleanup
+      - name: Verify architecture and system-only dylibs
+        run: |
+          lipo -archs dist/Dictor.app/Contents/MacOS/dictor | grep -qx "arm64"
+          if otool -L dist/Dictor.app/Contents/MacOS/dictor | tail -n +2 | grep -vE '^[[:space:]]+(/System/Library/|/usr/lib/)'; then
+            echo "Found unexpected non-system dylib dependency!" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dictor-macos-arm64
+          path: |
+            dist/Dictor-macos-arm64.zip
+            dist/Dictor-macos-arm64.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rasa-windows-x64
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: dictor-macos-arm64
+          path: release-assets
+      - name: Prepare checksums and license notices
+        run: |
+          cp LICENSE NOTICE THIRD_PARTY_LICENSES.md release-assets/
+          cd release-assets
+          sha256sum rasa.exe Dictor-macos-arm64.zip Dictor-macos-arm64.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Dictor ${{ github.ref_name }} (Windows x64 & macOS Apple Silicon)"
+          generate_release_notes: true
+          body: |
+            ## Rasa ${{ github.ref_name }} - Windows x64 & macOS Apple Silicon
+
+            Standalone desktop app in pure **Rust** (`tinyasr` Zipformer2 `en-ru-uk` + `Silero VAD`) with no Python, Electron, FFmpeg, or GPU (**0 GB VRAM**).
+
+            ### Download
+            - **Windows 10/11 x64:** [`rasa.exe`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/rasa.exe) - portable single `.exe` with bundled weights.
+            - **macOS (Apple Silicon / arm64):** [`Dictor-macos-arm64.dmg`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.dmg) or [`Dictor-macos-arm64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Dictor-macos-arm64.zip) (`Dictor.app`).
+              *If macOS blocks first launch:* without paid Apple notarization (`ad-hoc` or local signing), Gatekeeper blocks browser-downloaded files (on macOS 15 Sequoia+ "Right-click -> Open" no longer works). Move `Dictor.app` to `/Applications`, then either open **System Settings -> Privacy & Security -> "Open Anyway"** (after the first launch attempt), or run in **Terminal**: `xattr -dr com.apple.quarantine /Applications/Dictor.app` (see `How to open on Mac.txt` inside the `.dmg`). After launch, grant **Microphone** and **Accessibility** permissions. Builds signed with a persistent `MACOS_CERT_P12` certificate keep in-app update trust and granted permissions.
+
+            ### Verification and changes
+            - Full change history: see [`CHANGELOG.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) and commit list below.
+            - Checksum verification: see `SHA256SUMS.txt`; licenses and sources: `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`.
+          files: release-assets/*
